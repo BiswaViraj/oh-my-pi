@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Images in the fullscreen transcript are now small: click one to enlarge it, click again to shrink it. `tui.fullscreenThumbnails: false` shows them at their usual size.
+
 ## [19.9.2] - 2027-01-01
 
 ### Added

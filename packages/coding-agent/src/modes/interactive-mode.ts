@@ -396,6 +396,7 @@ import {
 	cfgTuiScrollbar,
 	cfgTuiExitTranscript,
 	cfgTuiFullscreenMouse,
+	cfgTuiFullscreenThumbnails,
 	cfgTuiTextSizing,
 	cfgTuiTight,
 	cfgTuiTitlePrefix,
@@ -620,6 +621,7 @@ const cfgLiveUiSettings = combine({
 	"tui.scrollbar": cfgTuiScrollbar,
 	"tui.exitTranscript": cfgTuiExitTranscript,
 	"tui.fullscreenMouse": cfgTuiFullscreenMouse,
+	"tui.fullscreenThumbnails": cfgTuiFullscreenThumbnails,
 	"tui.titleState": cfgTuiTitleState,
 	"tui.titleSpinner": cfgTuiTitleSpinner,
 	"tui.titlePrefix": cfgTuiTitlePrefix,
@@ -2301,6 +2303,7 @@ export class InteractiveMode implements InteractiveModeContext {
 		this.#frame.scrollbar.set(cfgTuiScrollbar.get(this.settings));
 		this.#frame.exitTranscript.set(cfgTuiExitTranscript.get(this.settings));
 		this.#frame.fullscreenMouse.set(cfgTuiFullscreenMouse.get(this.settings));
+		this.#frame.fullscreenThumbnails.set(cfgTuiFullscreenThumbnails.get(this.settings));
 		const hyperlinks = cfgTuiHyperlinks.get(this.settings);
 		this.#frame.hyperlinks.set(hyperlinks === "off" ? false : hyperlinks === "always" ? true : undefined);
 		this.#frame.textSizing.set(cfgTuiTextSizing.get(this.settings));
@@ -4038,6 +4041,7 @@ export class InteractiveMode implements InteractiveModeContext {
 				"tui.scrollbar",
 				"tui.exitTranscript",
 				"tui.fullscreenMouse",
+				"tui.fullscreenThumbnails",
 			)
 		)
 			this.#syncFrameSettings();

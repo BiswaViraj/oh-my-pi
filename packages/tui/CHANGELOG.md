@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `HostOptions.pictureZoom` makes pictures in the fullscreen transcript small until one is clicked, for painters that draw them with `paintPictures`.
+
 ## [19.9.1] - 2026-12-30
 
 ### Fixed

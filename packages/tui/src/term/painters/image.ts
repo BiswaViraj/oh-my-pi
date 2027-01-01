@@ -9,11 +9,13 @@
  * text in `muted`, cut to the width, in the rows the picture would take.
  */
 import type { TspExtent, TspImageProps } from "@oh-my-pi/pi-wire";
+import { KITTY_PLACEHOLDER_MAX_CELLS } from "../../driver/images/kitty";
 import type { ImageRows } from "../../driver/images/store";
 import type { UiNode } from "../../node";
 import { type BlobEntry, getBlob } from "../../native/blobs";
-import { truncate } from "../../text/width";
-import { type Block, definePainter, EMPTY_BLOCK, type PaintContext } from "../paint";
+import { padTo, truncate } from "../../text/width";
+import { type Block, definePainter, EMPTY_BLOCK, type Hit, type PaintContext, ZOOM_ACT } from "../paint";
+import { stack } from "./layout";
 
 const kBase64 = Symbol("pi-tui.image.base64");
 
@@ -61,11 +63,12 @@ export interface Picture {
  * the text fallback. Undefined when there is nothing to ask the terminal for
  * (no image protocol, no registered blob, no pixel size). `cells` draws it
  * only as cells of text, for a caller that puts other text on its rows.
+ * `grow` fits it to its bounds even when its natural size is smaller.
  */
 export function pictureRows(
 	picture: Picture,
 	cx: PaintContext,
-	options: { readonly label: string; readonly cells?: boolean },
+	options: { readonly label: string; readonly cells?: boolean; readonly grow?: boolean },
 ): ImageRows | undefined {
 	const fallback = truncate(options.label, cx.width);
 	const entry = picture.blob ? getBlob(picture.blob) : undefined;
@@ -89,7 +92,7 @@ export function pictureRows(
 			heightPx: picture.h,
 		},
 		{
-			...(fits ? {} : { maxColumns, ...(Number.isFinite(maxRows) ? { maxRows } : {}) }),
+			...(fits && !options.grow ? {} : { maxColumns, ...(Number.isFinite(maxRows) ? { maxRows } : {}) }),
 			fallback,
 			...(options.cells ? { cells: true } : {}),
 		},
@@ -114,6 +117,69 @@ export function imageRows(node: UiNode, cx: PaintContext, label: string): ImageR
 export function paintImage(node: UiNode, cx: PaintContext, label = imageLabel(node, cx)): Block {
 	if (cx.height === 0) return EMPTY_BLOCK;
 	return { rows: imageRows(node, cx, label)?.rows ?? [truncate(label, cx.width)] };
+}
+
+/** Most cells a small picture of the chat takes, without its border. */
+const SMALL_COLUMNS = 26;
+const SMALL_ROWS = 8;
+
+/** A picture of the chat, and the text shown where it cannot be drawn (styled). */
+export interface ChatPicture {
+	readonly picture: Picture;
+	readonly label: string;
+	/** What tells it from the others of its node (default: its place among them). */
+	readonly item?: string;
+}
+
+/**
+ * Pictures of `node` that came together, where a click enlarges them (`cx.zoom`; elsewhere undefined):
+ * small, bordered and side by side while they fit, an enlarged one as large as the chat's window allows.
+ */
+export function paintPictures(node: UiNode, pictures: readonly ChatPicture[], cx: PaintContext): Block | undefined {
+	const zoom = pictures.length > 0 && cx.zoom;
+	if (!zoom || !cx.images) return undefined;
+	const box = cx.theme.symbols.box;
+	const cell = cx.images.cell();
+	const lines: { rows: string[]; hits: Hit[] }[] = [];
+	let used = Number.POSITIVE_INFINITY;
+	for (const [index, { picture, label, item = String(index) }] of pictures.entries()) {
+		const room = zoom(node, item);
+		const columns = Math.min(room ? KITTY_PLACEHOLDER_MAX_CELLS : SMALL_COLUMNS, cx.width - 2);
+		const height = room ? Math.min(KITTY_PLACEHOLDER_MAX_CELLS, room - 2) : SMALL_ROWS;
+		const area: PaintContext = Object.create(cx, {
+			width: { value: Math.max(1, columns) },
+			height: { value: Math.max(1, height) },
+		});
+		// Its own size limits hold while it is small: a click asks for more.
+		const source: Picture = room ? { blob: picture.blob, w: picture.w, h: picture.h } : picture;
+		const drawn = pictureRows(source, area, { label, grow: room > 0, cells: true });
+		if (!drawn || drawn.state === "fallback") {
+			lines.push({ rows: [truncate(label, cx.width)], hits: [] });
+			used = Number.POSITIVE_INFINITY;
+			continue;
+		}
+		const width = drawn.columns + 2;
+		if (used + 1 + width > cx.width) {
+			lines.push({ rows: [], hits: [] });
+			used = -1;
+		}
+		const side = cx.theme.fg("muted", box.vertical);
+		const edge = box.horizontal.repeat(drawn.columns);
+		const rows = [
+			cx.theme.fg("muted", `${box.topLeft}${edge}${box.topRight}`),
+			...drawn.rows.map(row => `${side}${padTo(row, drawn.columns)}${side}`),
+			cx.theme.fg("muted", `${box.bottomLeft}${edge}${box.bottomRight}`),
+		];
+		const line = lines.at(-1)!;
+		const col = used + 1;
+		rows.forEach((row, r) => {
+			line.rows[r] = padTo(line.rows[r] ?? "", col) + row;
+		});
+		const whole = drawn.columns * cell.w >= picture.w! && drawn.rows.length * cell.h >= picture.h!;
+		if (room || !whole) line.hits.push({ row: 0, col, width, height: rows.length, node, item, act: ZOOM_ACT });
+		used = col + width;
+	}
+	return stack(lines, 1);
 }
 
 definePainter("image", (node, cx) => paintImage(node, cx));

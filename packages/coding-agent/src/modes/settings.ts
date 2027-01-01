@@ -566,6 +566,18 @@ export const cfgTuiFullscreenMouse = register({
 	},
 });
 
+export const cfgTuiFullscreenThumbnails = register({
+	id: "tui.fullscreenThumbnails",
+	type: "boolean",
+	default: true,
+	ui: {
+		tab: "appearance",
+		group: "Display",
+		label: "Fullscreen Thumbnails",
+		description: "Show transcript images small and enlarge one on click. Off shows them at their usual size.",
+	},
+});
+
 export const cfgTuiExitTranscript = register({
 	id: "tui.exitTranscript",
 	type: "boolean",

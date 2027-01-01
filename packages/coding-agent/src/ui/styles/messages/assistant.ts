@@ -28,8 +28,8 @@
  */
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import { type Block, defineRolePainter, type Hit, type PaintContext } from "@oh-my-pi/pi-tui/term/paint";
-import { paintImage } from "@oh-my-pi/pi-tui/term/painters/image";
-import { styledText } from "@oh-my-pi/pi-tui/term/painters/layout";
+import { paintImage, paintPictures, type Picture } from "@oh-my-pi/pi-tui/term/painters/image";
+import { offsetBlock, styledText } from "@oh-my-pi/pi-tui/term/painters/layout";
 import { spinnerFrame } from "@oh-my-pi/pi-tui/term/painters/spinner";
 import { routedLinkSchemes } from "@oh-my-pi/pi-tui/term/painters/md";
 import {
@@ -40,7 +40,7 @@ import {
 } from "@oh-my-pi/pi-tui/text/markdown/index";
 import { replaceTabs, wrap } from "@oh-my-pi/pi-tui/text/width";
 import type { Theme } from "@oh-my-pi/pi-tui/theme/contract";
-import { formatNumber } from "@oh-my-pi/pi-utils";
+import { formatNumber, sanitizeText } from "@oh-my-pi/pi-utils";
 import type { TspSpan } from "@oh-my-pi/pi-wire";
 import type { RichTextTermChip } from "../../../atoms";
 import { providerDisplayText } from "../../transcript/provider-text";
@@ -50,6 +50,8 @@ import { hexFg, paddedText, propsOf, termOf } from "./fill";
 import { THINKING_TEXT_STYLE } from "./thinking";
 import { paintRichTextChips } from "./user";
 import { imageLink } from "../tools/file-common";
+import type { EmbedTerm } from "../../transcript/figures/embed";
+import { inlineImageTerm } from "../../transcript/messages/image";
 import type { HeadlineProgress } from "../../transcript/messages/assistant-message";
 import type { RequestRow, RequestTerm } from "../../transcript/messages/request-line";
 
@@ -271,6 +273,21 @@ function imageRows(cx: PaintContext, image: UiNode): readonly string[] {
 	return paintImage(image, inner, label).rows.map(row => ` ${row}`);
 }
 
+/** Where a loaded picture came from: an embed in the text, the reply, or a tool; undefined for every other node. */
+function pictureSource(node: UiNode): "embed" | "reply" | "tool" | undefined {
+	const { role, blob } = propsOf<{ role: string; blob: string }>(node);
+	if (node.kind !== "image" || blob === undefined || (role && role !== "omp.embed")) return undefined;
+	if (role) return "embed";
+	return node.key()?.startsWith("i") ? "reply" : "tool";
+}
+
+/** The text `picture` leaves where it cannot be drawn. */
+function pictureLabel(picture: UiNode, cx: PaintContext): string {
+	const { mime, label } = termOf<{ mime: string } & EmbedTerm>(picture);
+	if (label !== undefined) return cx.theme.fg("dim", `▣ ${sanitizeText(label).replace(/\s+/g, " ")}`);
+	return cx.theme.fg("toolOutput", `[Image: ${mime ?? propsOf<{ alt: string }>(picture).alt ?? "image"}]`);
+}
+
 function paintAssistant(node: UiNode, cx: PaintContext): Block {
 	const theme = cx.theme;
 	const rows: string[] = [];
@@ -293,7 +310,32 @@ function paintAssistant(node: UiNode, cx: PaintContext): Block {
 		if (streaming) stable = rows.length + frame.stable;
 		rows.push(...frame.rows);
 	};
+	const shown = new Set<UiNode>();
 	for (const child of node.children()) {
+		if (shown.has(child)) continue;
+		const source = pictureSource(child);
+		if (source && cx.zoom) {
+			const rest = node.children().slice(node.children().indexOf(child));
+			const end = rest.findIndex(next => pictureSource(next) !== source);
+			const together = end === -1 ? rest : rest.slice(0, end);
+			for (const picture of together) shown.add(picture);
+			if (source === "tool") pulse();
+			if (source === "tool" ? !toolImages : rendered) rows.push("");
+			const indent = source === "embed" ? 0 : 1;
+			const inner = Object.create(cx, { width: { value: cx.width - indent, enumerable: true } }) as PaintContext;
+			const pictures = together.map(image => ({
+				item: image.key(),
+				label: pictureLabel(image, cx),
+				picture: { ...propsOf<Picture>(image), term: inlineImageTerm()() },
+			}));
+			const block = paintPictures(node, pictures, inner)!;
+			hits.push(...(offsetBlock(block, rows.length, indent).hits ?? []));
+			rows.push(...block.rows.map(row => " ".repeat(indent) + row));
+			if (source === "tool") toolImages = true;
+			else rendered = true;
+			if (source === "embed") afterFigure = true;
+			continue;
+		}
 		const role = propsOf<{ role: string }>(child).role ?? "";
 		const key = child.key() ?? "";
 		if (role === "omp.assistant.spoken") {
@@ -312,6 +354,7 @@ function paintAssistant(node: UiNode, cx: PaintContext): Block {
 			const figure = cx.paint(child, cx.width);
 			if (figure.rows.length > 0) {
 				if (rendered) rows.push("");
+				hits.push(...(offsetBlock(figure, rows.length, 0).hits ?? []));
 				rows.push(...figure.rows);
 				rendered = true;
 				afterFigure = true;

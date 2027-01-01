@@ -25,6 +25,8 @@ export interface ModeTerminalOptions {
 	/** Composer shape and `startup.quiet` come from these settings (default: box, quiet). */
 	readonly settings?: Settings;
 	readonly version?: string;
+	/** The environment the terminal is detected from (default: empty). */
+	readonly env?: Record<string, string>;
 }
 
 export interface ModeTerminal {
@@ -67,7 +69,7 @@ export function createModeTerminal(options: ModeTerminalOptions = {}): ModeTermi
 	const engine = KittyTerminal.createSync({ columns, rows, scrollback: 2000, wasm: kittyModule, onEvent: () => {} });
 	let disposed = false;
 	// A shell still stopping may write after the test disposed the engine.
-	const memory = memoryTerminal({ columns, rows, onWrite: data => disposed || engine.write(data) });
+	const memory = memoryTerminal({ columns, rows, env: options.env, onWrite: data => disposed || engine.write(data) });
 	const frame = new AppFrame({
 		version: options.version ?? "test",
 		shape: options.settings ? cfgComposerShape.get(options.settings) : "box",
