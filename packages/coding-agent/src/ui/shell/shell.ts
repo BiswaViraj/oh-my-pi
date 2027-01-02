@@ -88,6 +88,7 @@ export interface ShellStartOptions extends Pick<
 	/** The terminal clock painters read (scripted replays); default the wall clock. */
 	readonly clock?: Accessor<number>;
 	readonly fullscreenMouse?: Accessor<boolean>;
+	readonly fullscreenThumbnails?: Accessor<boolean>;
 }
 
 /**
@@ -246,6 +247,7 @@ export class Shell {
 			...(options.wheelLines ? { wheelLines: options.wheelLines } : {}),
 			...(options.scrollbar ? { scrollbar: options.scrollbar } : {}),
 			...(options.exitTranscript ? { exitTranscript: options.exitTranscript } : {}),
+			pictureZoom: () => options.fullscreenMouse?.() !== false && options.fullscreenThumbnails?.() !== false,
 			...(options.clear ? { clear: true } : {}),
 			...(options.holdFirstFrame ? { holdFirstFrame: true } : {}),
 			beforeTerminalRenderer: ensureTerminalStylesLoaded,

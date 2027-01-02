@@ -237,6 +237,10 @@ is left as it was.
   caller's key goes elsewhere. Line, half-page and semantic user-prompt actions
   use the same window. Wheel reports use automatic or fixed steps; modal
   sheets keep their own input. The right-edge scrollbar tracks the viewport.
+- Pictures in the transcript are small. A click enlarges one to the window's
+  height; another makes it small and puts the window back. This needs
+  `TermBackendOptions.pictureZoom` and a terminal that draws images as cells of
+  text; painters draw them with `paintPictures`.
 - Fullscreen requests SGR button-motion and focus reports. Drag selects
   transcript cells, double-click selects words, triple-click selects rows,
   and holding at an edge extends the selection beyond the screen. Copy runs

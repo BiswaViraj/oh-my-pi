@@ -16,7 +16,8 @@
  */
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import { type Block, defineRolePainter, EMPTY_BLOCK, type PaintContext, roleOf } from "@oh-my-pi/pi-tui/term/paint";
-import { styledText } from "@oh-my-pi/pi-tui/term/painters/layout";
+import { imageLabel, paintPictures, type Picture } from "@oh-my-pi/pi-tui/term/painters/image";
+import { offsetBlock, styledText } from "@oh-my-pi/pi-tui/term/painters/layout";
 import { stripEscapes } from "@oh-my-pi/pi-tui/text/ansi";
 import { renderMarkdownFrame, shieldLiteral } from "@oh-my-pi/pi-tui/text/markdown/index";
 import { truncate, visibleWidth } from "@oh-my-pi/pi-tui/text/width";
@@ -170,10 +171,17 @@ function paintUser(node: UiNode, cx: PaintContext): Block {
 	// image protocol needs. One under another: a `row` sizes children by visible width, and an image
 	// row's is all escapes.
 	const strip = cx.images && node.children().find(child => roleOf(child) === "omp.user.images");
-	for (const image of strip ? strip.children() : []) rows.push("", ...cx.paint(image, cx.width).rows);
+	const images = strip ? strip.children().filter(child => child.kind === "image") : [];
+	const shown = images.map(image => ({ picture: image.props() as Picture, label: imageLabel(image, cx) }));
+	const zoomed = paintPictures(node, shown, cx);
+	const hits = zoomed && offsetBlock(zoomed, rows.length + 1, 0).hits;
+	if (zoomed) rows.push("", ...zoomed.rows);
+	for (const image of strip ? strip.children() : [])
+		if (!zoomed || image.kind !== "image") rows.push("", ...cx.paint(image, cx.width).rows);
 	return term.zones
 		? {
 				rows,
+				hits,
 				historyMark: {
 					key: term.zoneKey ?? node,
 					row: firstContentRow(rows),
@@ -181,7 +189,7 @@ function paintUser(node: UiNode, cx: PaintContext): Block {
 					after: ZONE_CLOSE,
 				},
 			}
-		: { rows };
+		: { rows, hits };
 }
 
 /**

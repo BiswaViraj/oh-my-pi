@@ -11,7 +11,8 @@
  */
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import { type Block, defineRolePainter, type PaintContext } from "@oh-my-pi/pi-tui/term/paint";
-import { imageRows } from "@oh-my-pi/pi-tui/term/painters/image";
+import { imageRows, paintPictures, type Picture } from "@oh-my-pi/pi-tui/term/painters/image";
+import { offsetBlock } from "@oh-my-pi/pi-tui/term/painters/layout";
 import { spinnerIndex } from "@oh-my-pi/pi-tui/term/painters/spinner";
 import { highlightCode } from "@oh-my-pi/pi-tui/text/highlight";
 import { truncate, visibleWidth, wrap } from "@oh-my-pi/pi-tui/text/width";
@@ -67,7 +68,14 @@ function paintExecRun(node: UiNode, cx: PaintContext): Block {
 		rows.push("", ...shown.map(row => pad + row));
 	}
 	const pictures = cx.images && term.images.length > 0 ? node.children().filter(child => child.kind === "image") : [];
-	term.images.forEach((image, index) => {
+	const shown = pictures.map((image, index) => ({
+		picture: image.props() as Picture,
+		label: imageLink(cx, theme.fg("muted", term.images[index] ?? ""), term.imageBlobs?.[index]),
+	}));
+	const zoomed = paintPictures(node, shown, cx);
+	const hits = zoomed && offsetBlock(zoomed, rows.length, 0).hits;
+	if (zoomed) rows.push(...zoomed.rows);
+	(zoomed ? [] : term.images).forEach((image, index) => {
 		const label = theme.fg("muted", image);
 		const picture = pictures[index];
 		const drawn = picture && imageRows(picture, cx, label);
@@ -90,7 +98,7 @@ function paintExecRun(node: UiNode, cx: PaintContext): Block {
 	} else if (props.status === "cancelled") label = theme.fg("warning", "cancelled");
 	else if (props.status === "error") label = theme.fg("error", `exit ${props.exit}`);
 	rows.push(rule(theme, color, width, label));
-	return { rows };
+	return { rows, hits };
 }
 
 defineRolePainter("tool", "omp.bash", paintExecRun);

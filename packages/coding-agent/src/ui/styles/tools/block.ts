@@ -21,11 +21,11 @@ import type { UiNode } from "@oh-my-pi/pi-tui";
 import { anchoredRise } from "@oh-my-pi/pi-tui/driver/images/anchor";
 import { coveredCells, hasGraphics } from "@oh-my-pi/pi-tui/driver/output/ansi";
 import { type Block, defineRolePainter, EMPTY_BLOCK, type Hit, type PaintContext } from "@oh-my-pi/pi-tui/term/paint";
-import { styledText } from "@oh-my-pi/pi-tui/term/painters/layout";
+import { stack, styledText } from "@oh-my-pi/pi-tui/term/painters/layout";
 import { truncate, visibleWidth } from "@oh-my-pi/pi-tui/text/width";
 import { formatDuration } from "@oh-my-pi/pi-utils";
 import { spinnerIndex } from "@oh-my-pi/pi-tui/term/painters/spinner";
-import { imageLabel, paintImage } from "@oh-my-pi/pi-tui/term/painters/image";
+import { imageLabel, paintImage, paintPictures, type Picture } from "@oh-my-pi/pi-tui/term/painters/image";
 import { terminalPaddingX } from "../terminal-padding";
 import { tint, tintRow } from "./default";
 import { imageLink, resultPictures } from "./file-common";
@@ -63,6 +63,13 @@ function withPictures(node: UiNode, cx: PaintContext, block: Block): Block {
 	const pictures = resultPictures(node, cx);
 	if (pictures.length === 0) return block;
 	const links = toolProps(node).term?.imageLinks;
+	const shown = pictures.map((image, i) => {
+		const text = links?.[i]?.text;
+		const label = text ? cx.theme.fg("toolOutput", text) : imageLabel(image, cx);
+		return { picture: image.props() as Picture, label };
+	});
+	const zoomed = paintPictures(node, shown, cx);
+	if (zoomed) return { ...block, ...stack([block, zoomed], 1) };
 	const rows = [...block.rows];
 	pictures.forEach((picture, i) => {
 		const text = links?.[i]?.text;

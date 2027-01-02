@@ -17,7 +17,7 @@
  */
 import type { UiNode } from "@oh-my-pi/pi-tui";
 import { type Block, defineRolePainter, EMPTY_BLOCK, type PaintContext } from "@oh-my-pi/pi-tui/term/paint";
-import { paintImage, paintPicture } from "@oh-my-pi/pi-tui/term/painters/image";
+import { paintImage, paintPicture, paintPictures } from "@oh-my-pi/pi-tui/term/painters/image";
 import { stack, styledText } from "@oh-my-pi/pi-tui/term/painters/layout";
 import { renderMarkdownFrame } from "@oh-my-pi/pi-tui/text/markdown/index";
 import { truncate } from "@oh-my-pi/pi-tui/text/width";
@@ -25,6 +25,7 @@ import type { TspSpan } from "@oh-my-pi/pi-wire";
 import { sanitizeText } from "@oh-my-pi/pi-utils";
 import { terminalPaddingX } from "../terminal-padding";
 import type { EmbedTerm } from "../../transcript/figures/embed";
+import { inlineImageTerm } from "../../transcript/messages/image";
 import type { FigureTerm } from "../../transcript/figures/svg-figure";
 import type { ChartTerm } from "../../transcript/figures/table-chart";
 import { propsOf, termOf } from "../messages/fill";
@@ -94,6 +95,12 @@ export function paintEmbed(node: UiNode, cx: PaintContext): Block {
 		const room = Math.max(1, cx.width - 2 - VISIT.length);
 		return ` ${cx.theme.fg("dim", truncate(text, room))} ${uriLink(cx, cx.theme.fg("accent", VISIT), visit)}`;
 	};
+	const still = term.still && {
+		label: cx.theme.fg("dim", `▣ ${label}`),
+		picture: { ...term.still, term: inlineImageTerm()() },
+	};
+	const zoomed = still && paintPictures(node, [still], figureRoom(cx));
+	if (zoomed) return visit ? { ...zoomed, rows: [...zoomed.rows, visitRow(`▣ ${label}`)] } : zoomed;
 	if (cx.images && picture?.blob) {
 		const drawn = paintPicture(picture, figureRoom(cx, term.maxRows), cx.theme.fg("dim", `▣ ${label}`));
 		const room = cx.height === undefined || drawn.rows.length < cx.height;

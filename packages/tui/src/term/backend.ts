@@ -65,6 +65,7 @@ import {
 	paintNode,
 	type PointerHover,
 	releasePaintCache,
+	ZOOM_ACT,
 } from "./paint";
 import { plainTranscriptText } from "./transcript-cells";
 import {
@@ -100,6 +101,16 @@ export type TranscriptScroll =
 	| "next-prompt"
 	| number;
 
+/** A picture of the transcript a click enlarged, and where the window was: what the next click puts back. */
+interface EnlargedPicture {
+	readonly node: UiNode;
+	readonly item: string | undefined;
+	/** Window row the picture's top was on. */
+	readonly row: number;
+	/** Whether the window followed the tail. */
+	readonly following: boolean;
+}
+
 /** The top of the fullscreen transcript window: a `main` node and a row of its entry (separator rows first). */
 interface ScrollAnchor {
 	readonly node: UiNode;
@@ -108,6 +119,8 @@ interface ScrollAnchor {
 	readonly width?: number;
 	/** The reader's original position, not the start of a row it later reflows into. */
 	readonly basis?: { readonly row: number; readonly rows: readonly string[] };
+	/** The enlarged picture the window holds this place for, also at the tail. */
+	readonly held?: EnlargedPicture;
 }
 
 /** The fullscreen transcript window as the last frame drew it. */
@@ -184,6 +197,8 @@ export interface TermBackendOptions {
 	readonly scrollbar?: Accessor<boolean>;
 	/** Append the transcript to normal-screen history on a graceful fullscreen exit (default true). */
 	readonly exitTranscript?: Accessor<boolean>;
+	/** Clicks reach the fullscreen transcript: its pictures are small until one is clicked (default false). */
+	readonly pictureZoom?: Accessor<boolean>;
 	/** Whether a transcript node starts a semantic prompt. */
 	readonly isPrompt?: (node: UiNode) => boolean;
 	/**
@@ -283,7 +298,7 @@ interface Placed {
  * an image is still being prepared.
  */
 export function driverImages(
-	images: Pick<TerminalImages, "rows" | "pending">,
+	images: Pick<TerminalImages, "rows" | "pending"> & Partial<Pick<TerminalImages, "cells">>,
 	capabilities: () => TerminalCapabilities,
 ): PaintImages {
 	return {
@@ -293,6 +308,7 @@ export function driverImages(
 			return layoutCell(caps.cell ?? DEFAULT_CELL, caps.cellAspect);
 		},
 		rasterCell: () => capabilities().cell ?? DEFAULT_CELL,
+		cells: () => images.cells === true,
 		pending: () => images.pending(),
 	};
 }
@@ -559,6 +575,10 @@ export class TermBackend {
 	#replay = false;
 	/** Fullscreen transcript window top; undefined while it follows the tail. */
 	#anchor: ScrollAnchor | undefined;
+	/** Whether a click enlarges the transcript's pictures, and the rows one may then take. */
+	readonly #zooms: Signal<boolean> = signal(false);
+	readonly #zoomRows: Signal<number> = signal(0);
+	readonly #enlarged: Signal<readonly EnlargedPicture[]> = signal<readonly EnlargedPicture[]>([]);
 	#search: TranscriptSearch | undefined;
 	/** The fullscreen transcript window the last frame drew; undefined when none is on screen. */
 	#window: SessionWindow | undefined;
@@ -607,6 +627,11 @@ export class TermBackend {
 			hyperlinks,
 			...(allowTextSizing ? { textSizing: () => allowTextSizing() && terminalTextSizing() } : {}),
 			...(options.images ? { images: options.images } : {}),
+			zoom: () =>
+				this.#zooms()
+					? (node, item) =>
+							this.#enlarged().some(it => it.node === node && it.item === item) ? this.#zoomRows() : 0
+					: undefined,
 		};
 	}
 
@@ -1148,6 +1173,7 @@ export class TermBackend {
 		const fullscreenAt = layer.findLastIndex(isFullscreen);
 		const screen = this.#options.screen?.() ?? "inline";
 		if (this.#search && (flush || !this.#searchable())) this.#closeSearch();
+		if (fullscreenAt !== -1 || screen !== "fullscreen" || flush) this.#zooms.set(false);
 		if (fullscreenAt !== -1) {
 			this.#leavePointerWindow();
 			const block = this.#paint(layer[fullscreenAt]!, width, height);
@@ -1684,6 +1710,9 @@ export class TermBackend {
 		const main = this.#surface.main();
 		const lane = screenWidth > 1 && (this.#options.scrollbar?.() ?? true);
 		const width = lane ? screenWidth - 1 : screenWidth;
+		// Without the scrollbar lane, the row counting what is below takes the window's last row.
+		this.#zoomRows.set(lane ? room : room - 1);
+		this.#zooms.set(this.#options.pictureZoom?.() === true && this.#options.images?.cells?.() === true);
 		const doc = this.#document(width);
 		const size = (i: number): number => doc.entry(main[i]!)?.size ?? 0;
 
@@ -1692,7 +1721,10 @@ export class TermBackend {
 		}
 
 		const maxTop = Math.max(0, doc.rows - room);
-		const anchor = this.#anchor;
+		const held = this.#anchor?.held;
+		const holds = held !== undefined && this.#pictureRow(held) !== undefined;
+		// A held picture that is no longer drawn lets go: the window follows the tail again if it did.
+		const anchor = held?.following && !holds ? undefined : this.#anchor;
 		const anchored = anchor && doc.entry(anchor.node);
 		const placed = anchored && placeReadingAnchor(anchor, anchored, doc, width);
 		const offset =
@@ -1702,11 +1734,12 @@ export class TermBackend {
 		const skip = first ? offset - first.top : 0;
 		const below = offset < maxTop ? maxTop - offset + 1 : 0; // The indicator replaces the last content row.
 		this.#anchor =
-			below && first
+			(below || holds) && first
 				? placed?.node === first.node && placed.row === skip
 					? placed
 					: placeReadingAnchor({ node: first.node, row: skip }, first, doc, width)
 				: undefined;
+		if (this.#anchor && holds) this.#anchor = { ...this.#anchor, held };
 
 		// The window: entry rows from the top down, the indicator taking its last row while anchored.
 		const indicator = below > 0 && !lane && room > 1;
@@ -1735,6 +1768,10 @@ export class TermBackend {
 			}
 			for (const hit of block.hits ?? []) {
 				if (top + hit.row >= 0 && top + hit.row + hit.height <= window.length) hits.push({ hit, top, left: 0 });
+				else if (hit.act === ZOOM_ACT) {
+					const height = Math.min(hit.height, window.length - top - hit.row);
+					hits.push({ hit: { ...hit, height }, top, left: 0 });
+				}
 			}
 		}
 		dropCutImages(window, 0);
@@ -1785,6 +1822,36 @@ export class TermBackend {
 			for (const entry of hits) entry.top -= over;
 		}
 		return { rows, cursor };
+	}
+
+	/** Transcript row a picture starts on; undefined when the transcript does not draw it. */
+	#pictureRow({ node, item }: Pick<Hit, "node" | "item">): number | undefined {
+		const index = this.#index;
+		const main = pathTo(this.#surface.main(), node)[0];
+		const entry = main && index?.read().entry(main);
+		const drawn = index && entry && this.#paint(entry.node, index.width).hits;
+		const hit = drawn?.find(hit => hit.act === ZOOM_ACT && hit.node === node && hit.item === item);
+		return hit && entry && entry.top + entry.lead + hit.row;
+	}
+
+	/**
+	 * Enlarge the picture of `hit`, on window row `row`, to the top of the window, or make it small again and put
+	 * the window back: following the tail if it did, else with the picture on the row it was enlarged from.
+	 */
+	#toggleZoom(hit: Hit, row: number): void {
+		const { node, item } = hit;
+		const enlarged = this.#enlarged.peek();
+		const back = enlarged.find(it => it.node === node && it.item === item);
+		if (back) {
+			this.#enlarged.set(enlarged.filter(it => it !== back));
+			this.#seek(back.following ? Number.POSITIVE_INFINITY : (this.#pictureRow(hit) ?? 0) - back.row);
+			return;
+		}
+		const held = { node, item, row, following: this.#anchor === undefined || this.#anchor.held?.following === true };
+		this.#enlarged.set([...enlarged.filter(it => !it.node.disposed), held]);
+		const at = this.#pictureRow(hit) ?? 0;
+		const entry = this.#index?.read().at(at);
+		if (entry) this.#anchor = { node: entry.node, row: at - entry.top, held };
 	}
 
 	#regions(): UiNode[] {
@@ -1884,6 +1951,11 @@ export class TermBackend {
 			const row = viewportRow - top - hit.row;
 			const col = mouse.col - left - hit.col;
 			if (row < 0 || col < 0 || row >= hit.height || col >= hit.width) continue;
+			if (mouse.action === "press" && mouse.button === "left" && hit.act === ZOOM_ACT) {
+				pointer?.reset();
+				this.#toggleZoom(hit, top + hit.row);
+				return;
+			}
 			const path = pathTo(this.#regions(), hit.node);
 			if (path.length === 0) continue;
 			const widget = widgetFor(hit.node);

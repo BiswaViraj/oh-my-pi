@@ -152,7 +152,15 @@ export interface PaintContext {
 	readonly textSizing: boolean;
 	/** The terminal's inline images; undefined when it draws none (images show their text fallback). */
 	readonly images: PaintImages | undefined;
+	/** The chat's pictures while a click enlarges them; undefined where a click cannot. */
+	readonly zoom: PictureZoom | undefined;
 }
+
+/** Act of a hit that enlarges its picture node, or makes it small again (handled by the terminal backend). */
+export const ZOOM_ACT = "picture.zoom";
+
+/** Rows picture `item` of `node` may take once a click enlarged it; 0 while it is small (reactive). */
+export type PictureZoom = (node: UiNode, item: string) => number;
 
 /**
  * Inline images as painters reach them (the driver's `TerminalImages`): the
@@ -169,6 +177,8 @@ export interface PaintImages {
 	cell(): CellSize;
 	/** The image protocol's cell in pixels (what SIXEL rasters are encoded, cut and measured in). */
 	rasterCell(): CellSize;
+	/** Whether the terminal draws images as cells of text, which other text can stand beside. */
+	cells?(): boolean;
 	/** Whether an image's pixels are still being prepared (reactive): settled blocks stay out of history meanwhile. */
 	pending?(): boolean;
 }
@@ -254,6 +264,8 @@ export interface PaintEnvironment {
 	readonly textSizing?: Accessor<boolean>;
 	/** Inline images the terminal draws; absent: none. */
 	readonly images?: PaintImages;
+	/** Pictures a click enlarges (see {@link PaintContext.zoom}); absent: none. */
+	readonly zoom?: Accessor<PictureZoom | undefined>;
 	/** The hit under the pointer; absent: no pointer tracking. */
 	readonly hover?: Accessor<PointerHover | null>;
 }
@@ -357,6 +369,9 @@ function createContext(env: PaintEnvironment, width: number, height: number | un
 			return env.textSizing?.() ?? false;
 		},
 		images: env.images,
+		get zoom() {
+			return env.zoom?.();
+		},
 	};
 }
 

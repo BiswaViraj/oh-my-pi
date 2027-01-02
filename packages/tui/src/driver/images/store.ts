@@ -215,6 +215,11 @@ export class TerminalImages {
 		this.#idBase = 1 + Math.floor(Math.random() * (KITTY_MAX_ID - ID_RANGE));
 	}
 
+	/** Whether images can be drawn as cells of text ({@link ImageRequest.cells}). */
+	get cells(): boolean {
+		return this.#capabilities().images === "kitty" && this.#placeholders();
+	}
+
 	/** Images drawn at once (0 or less: unlimited). */
 	get budget(): number {
 		return this.#budget;
